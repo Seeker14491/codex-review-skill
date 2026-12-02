@@ -17,7 +17,7 @@ A Claude Code plugin that sends your plans and code to OpenAI Codex CLI for **it
 
 </div>
 
-> **Fork of [LuD1161/codex-review-skill](https://github.com/LuD1161/codex-review-skill)** that also works on Windows (Git Bash), and lets Codex run your tests in a `workspace-write` sandbox instead of `read-only`.
+> **Fork of [LuD1161/codex-review-skill](https://github.com/LuD1161/codex-review-skill)** that also works on Windows (Git Bash), runs Codex in **Approve for me** mode instead of `read-only` so it can run your tests, and hands any command Codex still can't run back to Claude.
 
 ## Skills
 
@@ -90,13 +90,23 @@ By default Codex may run your tests and builds. To block every write instead, ad
 /codex-review:plan o4-mini read-only
 ```
 
+### Commands Codex can't run
+
+Codex runs with `--approve-for-me`: it works in the `workspace-write` sandbox (no network), and Codex's own reviewer agent decides on anything beyond that. When a command is still blocked, Codex lists it under **Commands for Claude** and can answer `VERDICT: NEEDS_COMMANDS`. Claude then decides, command by command:
+
+- **runs it** when it's an ordinary review step inside the repo (tests, a build, installing the project's dependencies, a read-only lookup). Claude Code's own permissions still apply;
+- **asks you** when Codex's reviewer denied it, or it reaches outside the repo, publishes or deploys, touches credentials, or deletes data;
+- **skips it** when the review doesn't need it.
+
+The results go back to Codex in the next round.
+
 ## Configuration
 
 | Option | Default | Description |
 |:--|:--|:--|
 | Model | `gpt-5.3-codex` | Override per-invocation via arguments |
 | Max rounds | `5` | Prevents infinite review loops |
-| Sandbox | `workspace-write` | Codex can run tests and builds inside the repo, with no network and no writes outside it. It's told not to edit project files, and Claude warns you if any change while it runs. Pass `read-only` to block all writes |
+| Permissions | `--approve-for-me` | `workspace-write` sandbox (tests and builds inside the repo, no network), with Codex's reviewer agent deciding on anything beyond it. Codex is told not to edit project files, and Claude warns you if any change while it runs. Pass `read-only` to block all writes |
 
 ## Project Structure
 

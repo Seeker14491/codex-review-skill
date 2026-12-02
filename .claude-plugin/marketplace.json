@@ -12,7 +12,7 @@
       "name": "codex-review",
       "source": "./",
       "description": "Send your plans and code to OpenAI Codex CLI for iterative, multi-round review.",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": {
         "name": "Aseem Shrey"
       }
