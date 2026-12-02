@@ -6,6 +6,8 @@ description: Send the current plan to OpenAI Codex CLI for iterative review. Cla
 
 Send the current implementation plan to OpenAI Codex for review. Claude revises the plan based on Codex's feedback and re-submits until Codex approves. Max 5 rounds.
 
+Works on macOS, Linux and Windows. Run every command in this skill with the **Bash tool** (on Windows that is Git Bash, not PowerShell).
+
 ---
 
 ## When to Invoke
@@ -17,57 +19,83 @@ Send the current implementation plan to OpenAI Codex for review. Claude revises 
 
 When invoked, perform the following iterative review loop:
 
-### Step 1: Generate Session ID
+### Step 1: Set Up the Review ID and Paths
 
-Generate a unique ID to avoid conflicts with other concurrent Claude Code sessions:
+Generate a unique ID to avoid conflicts with other concurrent Claude Code sessions, and resolve a temp folder that Bash, Claude's Read/Write tools and Codex all see at the same path:
 
 ```bash
-REVIEW_ID=$(uuidgen | tr '[:upper:]' '[:lower:]' | head -c 8)
+REVIEW_ID=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+REVIEW_DIR="${TMPDIR:-/tmp}"; REVIEW_DIR="${REVIEW_DIR%/}"
+if command -v cygpath >/dev/null 2>&1; then REVIEW_DIR="$(cygpath -m "$REVIEW_DIR")"; fi
+echo "REVIEW_ID=$REVIEW_ID"
+echo "REVIEW_DIR=$REVIEW_DIR"
 ```
 
-Use this for all temp file paths: `/tmp/claude-plan-${REVIEW_ID}.md` and `/tmp/codex-review-${REVIEW_ID}.md`.
+On Windows, `cygpath -m` turns Git Bash's temp folder into a drive path such as `C:/Users/<name>/AppData/Local/Temp`. Never use a bare `/tmp/...` path in this skill: Claude's Read/Write tools and the Windows `codex.exe` resolve it to a different folder than Git Bash does.
+
+Shell variables do not carry over between Bash tool calls. In every later step, write the literal values printed above in place of `<REVIEW_ID>` and `<REVIEW_DIR>`. The review uses three files:
+
+- `<REVIEW_DIR>/claude-plan-<REVIEW_ID>.md`: the plan under review
+- `<REVIEW_DIR>/codex-prompt-<REVIEW_ID>.md`: the instructions for the current round
+- `<REVIEW_DIR>/codex-review-<REVIEW_ID>.md`: Codex's reply for the current round
+
+Also pick the sandbox, written as `<SANDBOX>` below: `workspace-write` by default, or `read-only` if the user's arguments include `read-only` (e.g. `/codex-review:plan read-only`). The arguments may also name a model (see Step 3).
 
 ### Step 2: Capture the Plan
 
 Write the current plan to the session-scoped temporary file. The plan is whatever implementation plan exists in the current conversation context (from plan mode, or a plan discussed in chat).
 
-1. Write the full plan content to `/tmp/claude-plan-${REVIEW_ID}.md`
+1. Write the full plan content to `<REVIEW_DIR>/claude-plan-<REVIEW_ID>.md` with the Write tool
 2. If there is no plan in the current context, ask the user what they want reviewed
 
 ### Step 3: Initial Review (Round 1)
 
-Run Codex CLI in non-interactive mode to review the plan:
+Write these instructions to `<REVIEW_DIR>/codex-prompt-<REVIEW_ID>.md` with the Write tool:
 
-```bash
-codex exec \
-  -s read-only \
-  -o /tmp/codex-review-${REVIEW_ID}.md \
-  "Review the implementation plan in /tmp/claude-plan-${REVIEW_ID}.md. Focus on:
+```text
+Review the implementation plan below. Focus on:
 1. Correctness - Will this plan achieve the stated goals?
 2. Risks - What could go wrong? Edge cases? Data loss?
 3. Missing steps - Is anything forgotten?
 4. Alternatives - Is there a simpler or better approach?
 5. Security - Any security concerns?
 
+You may read the repository and run its tests or other commands to check the plan, but do not edit, create or delete any project files.
+
 Be specific and actionable. If the plan is solid and ready to implement, end your review with exactly: VERDICT: APPROVED
 
-If changes are needed, end with exactly: VERDICT: REVISE"
+If changes are needed, end with exactly: VERDICT: REVISE
+
+=== PLAN ===
+```
+
+Then send the instructions followed by the plan to Codex CLI on stdin, in non-interactive mode (the trailing `-` makes Codex read its prompt from stdin). The lines around the `codex` call fingerprint the Git working tree, so you can tell whether Codex changed any files:
+
+```bash
+fp() { { git status --porcelain -uall; git diff; git diff --cached; } 2>/dev/null | git hash-object --stdin; }
+BEFORE=$(fp)
+cat "<REVIEW_DIR>/codex-prompt-<REVIEW_ID>.md" "<REVIEW_DIR>/claude-plan-<REVIEW_ID>.md" \
+  | codex exec -s <SANDBOX> -o "<REVIEW_DIR>/codex-review-<REVIEW_ID>.md" -
+[ "$BEFORE" = "$(fp)" ] || { echo "WARNING: the working tree changed while Codex ran:"; git status --short; }
 ```
 
 **Capture the Codex session ID** from the output line that says `session id: <uuid>`. Store this as `CODEX_SESSION_ID`. You MUST use this exact ID to resume in subsequent rounds (do NOT use `--last`, which would grab the wrong session if multiple reviews are running concurrently).
 
 **Notes:**
 
+- The prompt goes in on stdin rather than as a command-line argument, so quotes, backticks, `$` and newlines reach Codex intact on every platform, and Codex never has to locate the temp files itself.
 - Omit `-m` by default so Codex uses its own configured default model. If the user specifies a model (e.g., `/codex-review:plan o4-mini`), add `-m <model>` to the command.
-- Use `-s read-only` so Codex can read the codebase for context but cannot modify anything.
-- Use `-o` to capture the output to a file for reliable reading.
-- Do NOT pipe the command through `tail` or any other filter — let the full output be visible so the user can see Codex's progress.
+- `workspace-write` lets Codex run the test suite, linters and builds, which usually write caches or build output inside the repo. Codex still can't write outside the repo and temp folders, and network access stays off unless the user's Codex config turns it on. `read-only` blocks every write, so most test runs fail under it. Never use `danger-full-access`.
+- Use `-o` to capture Codex's final message to a file for reliable reading.
+- If Codex refuses to start because the folder is not a trusted Git repository, re-run the same command with `--skip-git-repo-check` added after `codex exec`.
+- Do NOT pipe Codex's output through `tail` or any other filter — let the full output be visible so the user can see Codex's progress.
 - Set a timeout of at least 10 minutes (600000ms) for the Bash tool call, as Codex reviews can take a while.
 
 ### Step 4: Read Review & Check Verdict
 
-1. Read `/tmp/codex-review-${REVIEW_ID}.md`
-2. Present Codex's review to the user:
+1. If the Codex command printed `WARNING: the working tree changed while Codex ran`, show the user what changed (`git status --short`, `git diff`) before going on, and don't build on or revert those changes without their OK. Untracked files that a test run created (outside `.gitignore`) also trigger the warning; say so when that is all it is.
+2. Read `<REVIEW_DIR>/codex-review-<REVIEW_ID>.md`
+3. Present Codex's review to the user:
 
 ```
 ## Codex Review -- Round N
@@ -75,7 +103,7 @@ If changes are needed, end with exactly: VERDICT: REVISE"
 [Codex's feedback here]
 ```
 
-3. Check the verdict:
+4. Check the verdict:
    - If **VERDICT: APPROVED** -> go to Step 7 (Done)
    - If **VERDICT: REVISE** -> go to Step 5 (Revise & Re-submit)
    - If no clear verdict but feedback is all positive / no actionable items -> treat as approved
@@ -85,7 +113,7 @@ If changes are needed, end with exactly: VERDICT: REVISE"
 
 Based on Codex's feedback:
 
-1. **Revise the plan** -- address each issue Codex raised. Update the plan content in the conversation context and rewrite `/tmp/claude-plan-${REVIEW_ID}.md` with the revised version.
+1. **Revise the plan** -- address each issue Codex raised. Update the plan content in the conversation context and rewrite `<REVIEW_DIR>/claude-plan-<REVIEW_ID>.md` with the revised version.
 2. **Briefly summarize** what you changed for the user:
 
 ```
@@ -97,24 +125,39 @@ Based on Codex's feedback:
 
 ### Step 6: Re-submit to Codex (Rounds 2-5)
 
-Resume the existing Codex session so it has full context of the prior review:
+Overwrite `<REVIEW_DIR>/codex-prompt-<REVIEW_ID>.md` with:
 
-```bash
-codex exec resume ${CODEX_SESSION_ID} \
-  "I've revised the plan based on your feedback. The updated plan is in /tmp/claude-plan-${REVIEW_ID}.md.
+```text
+I've revised the plan based on your feedback. The updated plan is below.
 
 Here's what I changed:
 [List the specific changes made]
 
 Please re-review. If the plan is now solid and ready to implement, end with: VERDICT: APPROVED
-If more changes are needed, end with: VERDICT: REVISE"
+If more changes are needed, end with: VERDICT: REVISE
+
+=== PLAN ===
 ```
 
-**Note:** `codex exec resume` does NOT support `-o` flag. Read the Codex response directly from stdout. Do NOT pipe through `tail` or any filter — show full output. Set a timeout of at least 10 minutes (600000ms).
+Resume the existing Codex session so it has full context of the prior review:
+
+```bash
+fp() { { git status --porcelain -uall; git diff; git diff --cached; } 2>/dev/null | git hash-object --stdin; }
+BEFORE=$(fp)
+cat "<REVIEW_DIR>/codex-prompt-<REVIEW_ID>.md" "<REVIEW_DIR>/claude-plan-<REVIEW_ID>.md" \
+  | codex exec resume <CODEX_SESSION_ID> -c sandbox_mode=<SANDBOX> -o "<REVIEW_DIR>/codex-review-<REVIEW_ID>.md" -
+[ "$BEFORE" = "$(fp)" ] || { echo "WARNING: the working tree changed while Codex ran:"; git status --short; }
+```
+
+**Notes:**
+
+- `codex exec resume` has no `-s` flag, so `-c sandbox_mode=<SANDBOX>` keeps the resumed session in the same sandbox as round 1, whatever the user's Codex config says.
+- Older Codex releases reject `-o` on `resume`. If so, drop `-o` and read Codex's response from the command output instead.
+- Do NOT pipe Codex's output through `tail` or any filter — show full output. Set a timeout of at least 10 minutes (600000ms).
 
 Then go back to **Step 4** (Read Review & Check Verdict).
 
-**Important:** If `resume ${CODEX_SESSION_ID}` fails (e.g., session expired), fall back to a fresh `codex exec` call with context about the prior rounds included in the prompt.
+**Important:** If `resume <CODEX_SESSION_ID>` fails (e.g., session expired), fall back to a fresh `codex exec` call as in Step 3, with context about the prior rounds included in the prompt file.
 
 ### Step 7: Present Final Result
 
@@ -150,7 +193,7 @@ If max rounds were reached without approval:
 Remove the session-scoped temporary files:
 
 ```bash
-rm -f /tmp/claude-plan-${REVIEW_ID}.md /tmp/codex-review-${REVIEW_ID}.md
+rm -f "<REVIEW_DIR>/claude-plan-<REVIEW_ID>.md" "<REVIEW_DIR>/codex-prompt-<REVIEW_ID>.md" "<REVIEW_DIR>/codex-review-<REVIEW_ID>.md"
 ```
 
 ## Loop Summary
@@ -167,7 +210,8 @@ Max 5 rounds. Each round preserves Codex's conversation context via session resu
 
 - Claude **actively revises the plan** based on Codex feedback between rounds -- this is NOT just passing messages, Claude should make real improvements
 - Use Codex's configured default model (omit `-m`). Accept model override from the user's arguments (e.g., `/codex-review:plan o4-mini`) and pass it via `-m <model>`
-- Always use read-only sandbox mode -- Codex should never write files
+- Run Codex in the `workspace-write` sandbox (or `read-only` when the user asks), never `danger-full-access`. Codex may run tests and other commands but must not edit project files; check the working-tree warning after every round
+- Run the commands with the Bash tool (Git Bash on Windows), and use the `<REVIEW_DIR>` path from Step 1 everywhere, never a bare `/tmp` path
 - Max 5 review rounds to prevent infinite loops
 - Show the user each round's feedback and revisions so they can follow along
 - If Codex CLI is not installed or fails, inform the user and suggest `npm install -g @openai/codex`

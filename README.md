@@ -17,6 +17,8 @@ A Claude Code plugin that sends your plans and code to OpenAI Codex CLI for **it
 
 </div>
 
+> **Fork of [LuD1161/codex-review-skill](https://github.com/LuD1161/codex-review-skill)** that also works on Windows (Git Bash), and lets Codex run your tests in a `workspace-write` sandbox instead of `read-only`.
+
 ## Skills
 
 | Skill | What it does |
@@ -35,13 +37,14 @@ A Claude Code plugin that sends your plans and code to OpenAI Codex CLI for **it
 - [**Claude Code**](https://docs.anthropic.com/en/docs/claude-code) — installed and authenticated
 - [**OpenAI Codex CLI**](https://github.com/openai/codex) — `npm install -g @openai/codex`
 - **OpenAI API key** — configured for Codex
+- **Windows only:** [Git for Windows](https://git-scm.com/download/win), so Claude Code's Bash tool runs in Git Bash
 
 ## Installation
 
 **Quick install** (run inside Claude Code):
 
 ```
-/plugin marketplace add LuD1161/codex-review-skill
+/plugin marketplace add Seeker14491/codex-review-skill
 /plugin install codex-review@codex-review-marketplace
 ```
 
@@ -78,13 +81,22 @@ Both skills accept a model argument:
 /codex-review:code o4-mini
 ```
 
+### Keep Codex read-only
+
+By default Codex may run your tests and builds. To block every write instead, add `read-only` (on its own or after a model name):
+
+```
+/codex-review:code read-only
+/codex-review:plan o4-mini read-only
+```
+
 ## Configuration
 
 | Option | Default | Description |
 |:--|:--|:--|
 | Model | `gpt-5.3-codex` | Override per-invocation via arguments |
 | Max rounds | `5` | Prevents infinite review loops |
-| Sandbox | `read-only` | Codex can read your codebase but never writes |
+| Sandbox | `workspace-write` | Codex can run tests and builds inside the repo, with no network and no writes outside it. It's told not to edit project files, and Claude warns you if any change while it runs. Pass `read-only` to block all writes |
 
 ## Project Structure
 
