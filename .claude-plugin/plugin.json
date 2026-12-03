@@ -1,9 +1,9 @@
 {
   "name": "codex-review",
   "description": "Send your implementation plan to OpenAI Codex CLI for iterative review. Claude and Codex go back-and-forth until Codex approves the plan.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": {
-    "name": "Aseem Shrey"
+    "name": "Seeker14491"
   },
   "homepage": "https://github.com/LuD1161/codex-review-skill",
   "repository": "https://github.com/LuD1161/codex-review-skill",
