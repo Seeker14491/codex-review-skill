@@ -1,7 +1,7 @@
 {
   "name": "codex-review",
   "description": "Send your implementation plan to OpenAI Codex CLI for iterative review. Claude and Codex go back-and-forth until Codex approves the plan.",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "author": {
     "name": "Seeker14491"
   },

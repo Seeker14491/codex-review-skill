@@ -25,6 +25,7 @@ A Claude Code plugin that sends your plans and code to OpenAI Codex CLI for **it
 |:--|:--|
 | `/codex-review:plan` | Review an implementation plan. Claude revises based on Codex feedback until approved. |
 | `/codex-review:code` | Review code changes from the current session. Claude fixes issues until approved. |
+| `/codex-review:batch` | Review all the commits that piled up on `dev`, fix what Codex finds, then fast-forward `master`. |
 
 ## How It Works
 
@@ -72,9 +73,19 @@ Send your implementation plan to Codex. Claude automatically revises the plan ba
 
 Gather the git diff from your session and send it to Codex. Claude automatically fixes issues Codex finds.
 
+### Review a batch of commits
+
+```
+/codex-review:batch
+```
+
+For when reviewing every commit would slow you down. Claude commits to `dev` as it works, and `master` (or `main`) marks how far Codex has reviewed. This reviews everything in between in one go, commits the fixes to `dev`, and fast-forwards `master` once Codex approves. It's all local: no pull requests, no remote needed, and nothing is pushed.
+
+To use other branches, name them: `/codex-review:batch review feature-x against main`. In a repository with no `dev` branch, it offers to set the workflow up.
+
 ### Override the model
 
-Both skills accept a model argument:
+All skills accept a model argument:
 
 ```
 /codex-review:plan o4-mini
@@ -117,8 +128,10 @@ codex-review-skill/
 ├── skills/
 │   ├── plan/
 │   │   └── SKILL.md         # Plan review skill
-│   └── code/
-│       └── SKILL.md         # Code review skill
+│   ├── code/
+│   │   └── SKILL.md         # Code review skill
+│   └── batch/
+│       └── SKILL.md         # Batch review of committed work
 ├── LICENSE
 └── README.md
 ```
