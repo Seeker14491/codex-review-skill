@@ -71,7 +71,9 @@ Send your implementation plan to Codex. Claude automatically revises the plan ba
 /codex-review:code
 ```
 
-Gather the git diff from your session and send it to Codex. Claude automatically fixes issues Codex finds.
+Gather the git diff from your session and send it to Codex. Claude automatically fixes issues Codex finds, tests the fixes, and pushes back on findings it thinks are wrong. Later rounds send only what changed since the last one.
+
+Only critical issues and warnings hold up approval. Suggestions are listed for you.
 
 ### Review a batch of commits
 
@@ -82,6 +84,12 @@ Gather the git diff from your session and send it to Codex. Claude automatically
 For when reviewing every commit would slow you down. Claude commits to `dev` as it works, and `master` (or `main`) marks how far Codex has reviewed. This reviews everything in between in one go, commits the fixes to `dev`, and fast-forwards `master` once Codex approves. It's all local: no pull requests, no remote needed, and nothing is pushed.
 
 To use other branches, name them: `/codex-review:batch review feature-x against main`. In a repository with no `dev` branch, it offers to set the workflow up.
+
+### While a review runs
+
+Every review runs in the background, so it can take longer than 10 minutes. Leave the project's files alone until Codex is done. If Codex fails or gives no verdict, nothing is reported as approved.
+
+To notice changes, the skills take snapshots of your files, including untracked ones that aren't ignored. These stay in your local `.git` folder until Git cleans them up, and are never pushed.
 
 ### Override the model
 
@@ -115,7 +123,7 @@ The results go back to Codex in the next round.
 
 | Option | Default | Description |
 |:--|:--|:--|
-| Model | `gpt-5.3-codex` | Override per-invocation via arguments |
+| Model | Your Codex CLI's default | Override per-invocation via arguments |
 | Max rounds | `5` | Prevents infinite review loops |
 | Permissions | `--approve-for-me` | `workspace-write` sandbox (tests and builds inside the repo, no network), with Codex's reviewer agent deciding on anything beyond it. Codex is told not to edit project files, and Claude warns you if any change while it runs. Pass `read-only` to block all writes |
 
@@ -129,7 +137,9 @@ codex-review-skill/
 │   ├── plan/
 │   │   └── SKILL.md         # Plan review skill
 │   ├── code/
-│   │   └── SKILL.md         # Code review skill
+│   │   ├── SKILL.md         # Code review skill
+│   │   └── scripts/
+│   │       └── codex-review.sh  # Diffs, snapshots and Codex runs, for all three
 │   └── batch/
 │       └── SKILL.md         # Batch review of committed work
 ├── LICENSE

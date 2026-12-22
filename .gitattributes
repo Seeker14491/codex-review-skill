@@ -1,0 +1,2 @@
+# Git for Windows would otherwise check the script out with CRLF line endings, which Bash rejects.
+*.sh text eol=lf
